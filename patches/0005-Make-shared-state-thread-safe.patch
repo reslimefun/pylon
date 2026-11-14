@@ -1,0 +1,147 @@
+From 5f3801611a8b7afcc1e2f6751d7fc715248a1f56 Mon Sep 17 00:00:00 2001
+From: mytai20100 <142713298+Mytai20100@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 14:03:43 +0700
+Subject: [PATCH 5/6] Make shared state thread-safe
+
+---
+ .../pylon/content/machines/petrochemicals/OilService.java   | 4 ++--
+ .../java/io/github/pylonmc/pylon/content/science/Loupe.java | 3 ++-
+ .../github/pylonmc/pylon/content/talismans/FlightRing.java  | 4 ++--
+ .../java/io/github/pylonmc/pylon/content/tools/Hammer.java  | 6 +++---
+ .../github/pylonmc/pylon/content/tools/VeinminingTool.java  | 5 +++--
+ .../io/github/pylonmc/pylon/recipes/CrucibleRecipe.java     | 4 ++--
+ 6 files changed, 14 insertions(+), 12 deletions(-)
+
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/petrochemicals/OilService.java b/src/main/java/io/github/pylonmc/pylon/content/machines/petrochemicals/OilService.java
+index fb9f07e4..45a40b73 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/petrochemicals/OilService.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/petrochemicals/OilService.java
+@@ -6,14 +6,14 @@ import org.bukkit.util.noise.SimplexNoiseGenerator;
+ import org.jspecify.annotations.NonNull;
+ import org.jspecify.annotations.Nullable;
+ 
+-import java.util.HashMap;
+ import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
+ import java.util.UUID;
+ 
+ 
+ public class OilService {
+ 
+-    private static final Map<UUID, SimplexNoiseGenerator> generators = new HashMap<>();
++    private static final Map<UUID, SimplexNoiseGenerator> generators = new ConcurrentHashMap<>();
+ 
+     public static @Nullable Double getOilYield(@NonNull Block block) {
+         if (!PylonConfig.WORLDS_WITH_OIL.contains(block.getWorld().getName())) {
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/science/Loupe.java b/src/main/java/io/github/pylonmc/pylon/content/science/Loupe.java
+index ceec7d57..246b918d 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/science/Loupe.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/science/Loupe.java
+@@ -32,6 +32,7 @@ import org.bukkit.util.RayTraceResult;
+ import org.jetbrains.annotations.NotNull;
+ 
+ import java.util.*;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ import io.github.pylonmc.pylon.Pylon;
+ import io.github.pylonmc.pylon.PylonKeys;
+@@ -80,7 +81,7 @@ public final class Loupe extends RebarItem implements InteractRebarItemHandler,
+     public static final Map<Tag<EntityType>, EntryConfig> ENTITY_CONFIGS;
+     public static final Map<EntityType, EntryConfig> ENTITY_OVERRIDES;
+ 
+-    private static final Map<UUID, RayTraceResult> SCANNING = new HashMap<>();
++    private static final Map<UUID, RayTraceResult> SCANNING = new ConcurrentHashMap<>();
+ 
+     static {
+         ConfigSection loupeConfig = ConfigSection.fromSettings(PylonKeys.LOUPE);
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/talismans/FlightRing.java b/src/main/java/io/github/pylonmc/pylon/content/talismans/FlightRing.java
+index aeedfb65..ebb5f64f 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/talismans/FlightRing.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/talismans/FlightRing.java
+@@ -10,12 +10,12 @@ import org.bukkit.event.player.PlayerJoinEvent;
+ import org.bukkit.inventory.ItemStack;
+ import org.jetbrains.annotations.NotNull;
+ 
+-import java.util.HashSet;
+ import java.util.Set;
+ import java.util.UUID;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ public final class FlightRing extends Talisman implements JoinRebarItemHandler {
+-    private static final Set<UUID> cannotFlyPlayers = new HashSet<>();
++    private static final Set<UUID> cannotFlyPlayers = ConcurrentHashMap.newKeySet();
+     public FlightRing(@NotNull ItemStack stack) {
+         super(stack);
+     }
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/tools/Hammer.java b/src/main/java/io/github/pylonmc/pylon/content/tools/Hammer.java
+index 7a28476b..625c891d 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/tools/Hammer.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/tools/Hammer.java
+@@ -43,21 +43,21 @@ import org.jetbrains.annotations.NotNull;
+ import org.jetbrains.annotations.Nullable;
+ 
+ import java.util.ArrayList;
+-import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Random;
+ import java.util.UUID;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ public class Hammer extends RebarItem implements BlockInteractRebarItemHandler {
+     private static final ConfigAdapter<MiningLevel> MINING_LEVEL_ADAPTER = ConfigAdapter.ENUM.from(MiningLevel.class);
+-    private static final Map<BlockPosition, Pair<HammerRecipe, UUID>> lastHammeredItems = new HashMap<>();
++    private static final Map<BlockPosition, Pair<HammerRecipe, UUID>> lastHammeredItems = new ConcurrentHashMap<>();
+     public static final Random random = new Random();
+ 
+     // We do not use the item's PDC because this leads to the item not stacking
+     // Some entries will persist in this map and never be removed until the server restarts, this
+     // is fine because the memory usage is so tiny and it would be very annoying to fix
+-    public static final Map<UUID, Integer> remainingUseMap = new HashMap<>();
++    public static final Map<UUID, Integer> remainingUseMap = new ConcurrentHashMap<>();
+ 
+     public final BlockTypeWrapper baseBlock = getSettingOrThrow("base-block", ConfigAdapter.BLOCK_TYPE_WRAPPER);
+     public final MiningLevel miningLevel = getSettingOrThrow("mining-level", MINING_LEVEL_ADAPTER);
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/tools/VeinminingTool.java b/src/main/java/io/github/pylonmc/pylon/content/tools/VeinminingTool.java
+index a58f6f16..7f28df1a 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/tools/VeinminingTool.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/tools/VeinminingTool.java
+@@ -22,10 +22,11 @@ import java.util.HashSet;
+ import java.util.List;
+ import java.util.Set;
+ import java.util.UUID;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ public abstract class VeinminingTool extends RebarItem implements BlockBreakRebarItemHandler {
+-    private static final Set<UUID> VEIN_MINING = new HashSet<>();
+-    private static final Set<BlockBreakEvent> IGNORED_EVENTS = new HashSet<>();
++    private static final Set<UUID> VEIN_MINING = ConcurrentHashMap.newKeySet();
++    private static final Set<BlockBreakEvent> IGNORED_EVENTS = ConcurrentHashMap.newKeySet();
+ 
+     protected VeinminingTool(@NotNull ItemStack stack) {
+         super(stack);
+diff --git a/src/main/java/io/github/pylonmc/pylon/recipes/CrucibleRecipe.java b/src/main/java/io/github/pylonmc/pylon/recipes/CrucibleRecipe.java
+index 2e575c50..92c142cc 100644
+--- a/src/main/java/io/github/pylonmc/pylon/recipes/CrucibleRecipe.java
++++ b/src/main/java/io/github/pylonmc/pylon/recipes/CrucibleRecipe.java
+@@ -56,7 +56,7 @@ public record CrucibleRecipe(
+         return List.of(output);
+     }
+ 
+-    public static Set<NamespacedKey> getHeatedBlocks() {
++    public static synchronized Set<NamespacedKey> getHeatedBlocks() {
+         if (HEATED_BLOCKS == null) {
+             HEATED_BLOCKS = new HashSet<>();
+             for (Material material : Crucible.VANILLA_BLOCK_HEAT_MAP.keySet())  {
+@@ -74,7 +74,7 @@ public record CrucibleRecipe(
+     }
+ 
+ 
+-    public static List<ItemStack> getHeatSources() {
++    public static synchronized List<ItemStack> getHeatSources() {
+         if (HEAT_SOURCES == null) {
+             HEAT_SOURCES = new ArrayList<>();
+             for (NamespacedKey key : getHeatedBlocks()) {
+-- 
+2.47.3
+

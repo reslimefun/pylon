@@ -1,0 +1,103 @@
+From d64930e602efe3e80a5e622df5e65efeb10cfa0e Mon Sep 17 00:00:00 2001
+From: mytai20100 <142713298+Mytai20100@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 14:03:43 +0700
+Subject: [PATCH 2/6] Add Folia scheduling helpers
+
+---
+ .../pylonmc/pylon/util/FoliaScheduler.java    | 84 +++++++++++++++++++
+ 1 file changed, 84 insertions(+)
+ create mode 100644 src/main/java/io/github/pylonmc/pylon/util/FoliaScheduler.java
+
+diff --git a/src/main/java/io/github/pylonmc/pylon/util/FoliaScheduler.java b/src/main/java/io/github/pylonmc/pylon/util/FoliaScheduler.java
+new file mode 100644
+index 00000000..483d82d7
+--- /dev/null
++++ b/src/main/java/io/github/pylonmc/pylon/util/FoliaScheduler.java
+@@ -0,0 +1,84 @@
++package io.github.pylonmc.pylon.util;
++
++import com.tcoded.folialib.FoliaLib;
++import com.tcoded.folialib.impl.PlatformScheduler;
++import com.tcoded.folialib.wrapper.task.WrappedTask;
++import io.github.pylonmc.pylon.Pylon;
++import org.bukkit.Location;
++import org.bukkit.block.Block;
++import org.bukkit.entity.Entity;
++
++/**
++ * Folia-aware scheduling helpers. Tasks that touch a block must use the overloads taking a
++ * {@link Location}, and tasks that touch an entity must use the overloads taking an {@link Entity}.
++ * Otherwise, use the global methods.
++ */
++public final class FoliaScheduler {
++
++    private FoliaScheduler() {
++    }
++
++    private static final class Holder {
++        private static final FoliaLib INSTANCE = new FoliaLib(Pylon.getInstance());
++    }
++
++    public static PlatformScheduler scheduler() {
++        return Holder.INSTANCE.getScheduler();
++    }
++
++    public static boolean isFolia() {
++        return Holder.INSTANCE.isFolia();
++    }
++
++    public static boolean isOwnedByCurrentRegion(Location location) {
++        return scheduler().isOwnedByCurrentRegion(location);
++    }
++
++    public static boolean isOwnedByCurrentRegion(Block block) {
++        return scheduler().isOwnedByCurrentRegion(block);
++    }
++
++    public static boolean isOwnedByCurrentRegion(Entity entity) {
++        return scheduler().isOwnedByCurrentRegion(entity);
++    }
++
++    public static void runGlobal(Runnable task) {
++        scheduler().runNextTick(wrapped -> task.run());
++    }
++
++    public static WrappedTask runGlobalLater(Runnable task, long delayTicks) {
++        return scheduler().runLater(task, Math.max(1L, delayTicks));
++    }
++
++    public static WrappedTask runGlobalTimer(Runnable task, long delayTicks, long periodTicks) {
++        return scheduler().runTimer(task, Math.max(1L, delayTicks), Math.max(1L, periodTicks));
++    }
++
++    public static WrappedTask runAsyncTimer(Runnable task, long delayTicks, long periodTicks) {
++        return scheduler().runTimerAsync(task, Math.max(1L, delayTicks), Math.max(1L, periodTicks));
++    }
++
++    public static void runAt(Location location, Runnable task) {
++        scheduler().runAtLocation(location, wrapped -> task.run());
++    }
++
++    public static WrappedTask runAtLater(Location location, Runnable task, long delayTicks) {
++        return scheduler().runAtLocationLater(location, task, Math.max(1L, delayTicks));
++    }
++
++    public static WrappedTask runAtTimer(Location location, Runnable task, long delayTicks, long periodTicks) {
++        return scheduler().runAtLocationTimer(location, task, Math.max(1L, delayTicks), Math.max(1L, periodTicks));
++    }
++
++    public static void runAt(Entity entity, Runnable task) {
++        scheduler().runAtEntity(entity, wrapped -> task.run());
++    }
++
++    public static WrappedTask runAtLater(Entity entity, Runnable task, long delayTicks) {
++        return scheduler().runAtEntityLater(entity, task, Math.max(1L, delayTicks));
++    }
++
++    public static WrappedTask runAtTimer(Entity entity, Runnable task, long delayTicks, long periodTicks) {
++        return scheduler().runAtEntityTimer(entity, task, Math.max(1L, delayTicks), Math.max(1L, periodTicks));
++    }
++}
+-- 
+2.47.3
+

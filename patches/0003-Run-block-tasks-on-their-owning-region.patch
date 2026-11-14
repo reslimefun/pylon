@@ -1,0 +1,528 @@
+From 4dec41ef0993ea280a12245c21230606c9634f92 Mon Sep 17 00:00:00 2001
+From: mytai20100 <142713298+Mytai20100@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 14:03:43 +0700
+Subject: [PATCH 3/6] Run block tasks on their owning region
+
+---
+ .../pylonmc/pylon/content/blocks/SleepingBag.java     | 11 +++++------
+ .../pylon/content/building/ExplosiveTarget.java       |  7 +++----
+ .../machines/diesel/machines/DieselHammerHead.java    |  4 ++--
+ .../diesel/machines/DieselMixingAttachment.java       |  6 +++---
+ .../machines/electricity/generation/GasTurbine.java   |  6 +++---
+ .../electricity/machines/ElectricCompressor.java      |  6 +++---
+ .../machines/electricity/machines/ElectricMixer.java  |  6 +++---
+ .../machines/hydraulics/HydraulicHammerHead.java      |  4 ++--
+ .../hydraulics/HydraulicMixingAttachment.java         |  6 +++---
+ .../machines/hydraulics/HydraulicPressPiston.java     |  6 +++---
+ .../hydraulics/LiseletteHydraulicPurifier.java        |  6 +++---
+ .../machines/hydraulics/ManualHydraulicPurifier.java  |  6 +++---
+ .../pylon/content/machines/simple/CoreDrill.java      |  4 ++--
+ .../pylon/content/machines/simple/Grindstone.java     |  4 ++--
+ .../content/machines/simple/ManualCoreDrillLever.java |  9 ++++-----
+ .../pylon/content/machines/simple/PotionAltar.java    |  4 ++--
+ .../pylonmc/pylon/content/machines/simple/Press.java  |  8 ++++----
+ .../pylon/content/machines/smelting/Bloomery.java     |  6 +++---
+ 18 files changed, 53 insertions(+), 56 deletions(-)
+
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/blocks/SleepingBag.java b/src/main/java/io/github/pylonmc/pylon/content/blocks/SleepingBag.java
+index d9d149c5..1ec484df 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/blocks/SleepingBag.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/blocks/SleepingBag.java
+@@ -1,13 +1,12 @@
+ package io.github.pylonmc.pylon.content.blocks;
+ 
+ import com.destroystokyo.paper.event.player.PlayerSetSpawnEvent;
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.rebar.block.RebarBlock;
+ import io.github.pylonmc.rebar.block.context.BlockCreateContext;
+ import io.github.pylonmc.rebar.block.interfaces.BedRebarBlockHandler;
+ import io.github.pylonmc.rebar.event.PreRebarBlockPlaceEvent;
+ import io.github.pylonmc.rebar.event.api.annotation.MultiHandler;
+-import org.bukkit.Bukkit;
+ import org.bukkit.block.Block;
+ import org.bukkit.block.data.type.Bed;
+ import org.bukkit.entity.Player;
+@@ -35,7 +34,7 @@ public class SleepingBag extends RebarBlock implements BedRebarBlockHandler {
+     public void postInitialise() {
+         // At the time of the creation constructor only one half of the bed will be placed & the player won't have received
+         // confirmation it has been placed yet, so we need to let it finish placing and then attempt to sleep, hence the tick delay
+-        Bukkit.getScheduler().runTask(Pylon.getInstance(), () -> {
++        FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+             Block bedHead = getBlock();
+             if (bedHead.getBlockData() instanceof Bed bedData && bedData.getPart() != Bed.Part.HEAD) {
+                 bedHead = bedHead.getRelative(bedData.getFacing());
+@@ -44,7 +43,7 @@ public class SleepingBag extends RebarBlock implements BedRebarBlockHandler {
+             if (!player.sleep(bedHead.getLocation(), false)) {
+                 scheduleBreak();
+             }
+-        });
++        }, 1L);
+     }
+ 
+     @Override @MultiHandler(priorities = EventPriority.MONITOR, ignoreCancelled = true)
+@@ -59,11 +58,11 @@ public class SleepingBag extends RebarBlock implements BedRebarBlockHandler {
+ 
+     private void scheduleBreak() {
+         // We need to let the bed leave event finish processing before breaking the block
+-        Bukkit.getScheduler().runTask(Pylon.getInstance(), () -> {
++        FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+             if (player != null) {
+                 player.breakBlock(getBlock());
+             }
+-        });
++        }, 1L);
+     }
+ 
+     public static class PlaceListener implements Listener {
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/building/ExplosiveTarget.java b/src/main/java/io/github/pylonmc/pylon/content/building/ExplosiveTarget.java
+index 631ab528..da8b6f8c 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/building/ExplosiveTarget.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/building/ExplosiveTarget.java
+@@ -1,6 +1,6 @@
+ package io.github.pylonmc.pylon.content.building;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.rebar.block.BlockStorage;
+ import io.github.pylonmc.rebar.block.RebarBlock;
+ import io.github.pylonmc.rebar.block.interfaces.TargetRebarBlockHandler;
+@@ -10,7 +10,6 @@ import io.github.pylonmc.rebar.event.api.annotation.MultiHandler;
+ import io.github.pylonmc.rebar.i18n.RebarArgument;
+ import io.github.pylonmc.rebar.item.RebarItem;
+ import io.papermc.paper.event.block.TargetHitEvent;
+-import org.bukkit.Bukkit;
+ import org.bukkit.GameRules;
+ import org.bukkit.block.Block;
+ import org.bukkit.event.EventPriority;
+@@ -55,12 +54,12 @@ public class ExplosiveTarget extends RebarBlock implements TargetRebarBlockHandl
+             return;
+         }
+ 
+-        Bukkit.getScheduler().runTask(Pylon.getInstance(), () -> {
++        FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+             if (!getBlock().getWorld().createExplosion(getBlock().getLocation(), (float) explosivePower, createsFire)) {
+                 return;
+             }
+ 
+             BlockStorage.breakBlock(getBlock());
+-        });
++        }, 1L);
+     }
+ }
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/diesel/machines/DieselHammerHead.java b/src/main/java/io/github/pylonmc/pylon/content/machines/diesel/machines/DieselHammerHead.java
+index 4523a02a..fd415f16 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/diesel/machines/DieselHammerHead.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/diesel/machines/DieselHammerHead.java
+@@ -1,7 +1,7 @@
+ package io.github.pylonmc.pylon.content.machines.diesel.machines;
+ 
+ import com.destroystokyo.paper.ParticleBuilder;
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonFluids;
+ import io.github.pylonmc.pylon.content.tools.Hammer;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+@@ -216,7 +216,7 @@ public class DieselHammerHead extends RebarBlock implements
+         PylonUtils.animate(getHammerHead(), goDownTimeTicks, getHeadTransformation(-0.5));
+         PylonUtils.animate(getHammerTip(), goDownTimeTicks, getTipTransformation(-1.5));
+ 
+-        Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++        FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+             if (!isChunkLoaded()) {
+                 return;
+             }
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/diesel/machines/DieselMixingAttachment.java b/src/main/java/io/github/pylonmc/pylon/content/machines/diesel/machines/DieselMixingAttachment.java
+index dc8a5d27..2c9e4e68 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/diesel/machines/DieselMixingAttachment.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/diesel/machines/DieselMixingAttachment.java
+@@ -1,7 +1,7 @@
+ package io.github.pylonmc.pylon.content.machines.diesel.machines;
+ 
+ import com.destroystokyo.paper.ParticleBuilder;
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonFluids;
+ import io.github.pylonmc.pylon.content.machines.simple.MixingPot;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+@@ -158,8 +158,8 @@ public class DieselMixingAttachment extends RebarBlock implements
+         }
+ 
+         PylonUtils.animate(getMixingAttachmentShaft(), downAnimationTimeTicks, getShaftTransformation(0.2));
+-        Bukkit.getScheduler().runTaskLater(
+-                Pylon.getInstance(),
++        FoliaScheduler.runAtLater(
++                getBlock().getLocation(),
+                 () -> {
+                     if (!isChunkLoaded()) {
+                         return;
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/generation/GasTurbine.java b/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/generation/GasTurbine.java
+index a36f1dc2..41a96204 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/generation/GasTurbine.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/generation/GasTurbine.java
+@@ -1,6 +1,6 @@
+ package io.github.pylonmc.pylon.content.machines.electricity.generation;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonKeys;
+ import io.github.pylonmc.pylon.content.components.FluidInputHatch;
+ import io.github.pylonmc.pylon.content.components.FluidOutputHatch;
+@@ -99,7 +99,7 @@ public class GasTurbine extends RebarBlock implements
+ 
+             int stepsPerTick = 5;
+             for (int i = 0; i < stepsPerTick; i++) {
+-                Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++                FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+                     transform.rotateLocal(new Quaternionf().rotateAxis((float) (2 * Math.PI / stepsPerTick), direction));
+                     if (display.isValid()) {
+                         display.setInterpolationDelay(0);
+@@ -116,7 +116,7 @@ public class GasTurbine extends RebarBlock implements
+         for (int i = 0; i < particles; i++) {
+             Vector3f randomOffset = new Vector3f(acrossDirection).mul(ThreadLocalRandom.current().nextFloat()).add(0, ThreadLocalRandom.current().nextFloat(), 0);
+             Location spawnLocation = getBlock().getLocation().toCenterLocation().add(Vector.fromJOML(new Vector3f(veryBack).add(randomOffset)));
+-            Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++            FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+                 Particle.POOF.builder()
+                         .count(0)
+                         .offset(direction.x, direction.y, direction.z)
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/machines/ElectricCompressor.java b/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/machines/ElectricCompressor.java
+index efd0be23..6d74f440 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/machines/ElectricCompressor.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/machines/ElectricCompressor.java
+@@ -1,6 +1,6 @@
+ package io.github.pylonmc.pylon.content.machines.electricity.machines;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.content.machines.generic.GenericMachine;
+ import io.github.pylonmc.pylon.recipes.HammerRecipe;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+@@ -102,8 +102,8 @@ public class ElectricCompressor extends GenericMachine<HammerRecipe> implements
+         int ticks = getRecipeTicks(recipe);
+         if (ticks <= 5) return true;
+         PylonUtils.animate(display, ticks - 5, startTransform.translate(0, -0.7f, 0, new Matrix4f()));
+-        Bukkit.getScheduler().runTaskLater(
+-                Pylon.getInstance(),
++        FoliaScheduler.runAtLater(
++                getBlock().getLocation(),
+                 () -> PylonUtils.animate(display, 5, startTransform),
+                 ticks - 5
+         );
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/machines/ElectricMixer.java b/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/machines/ElectricMixer.java
+index dbf9be3f..c8f74c52 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/machines/ElectricMixer.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/electricity/machines/ElectricMixer.java
+@@ -1,6 +1,6 @@
+ package io.github.pylonmc.pylon.content.machines.electricity.machines;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.recipes.MixingPotRecipe;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+ import io.github.pylonmc.rebar.block.RebarBlock;
+@@ -250,8 +250,8 @@ public class ElectricMixer extends RebarBlock implements
+     private void rotateDisplay(ItemDisplay display) {
+         Matrix4f matrix = TransformUtil.transformationToMatrix(display.getTransformation());
+         PylonUtils.animate(display, getTickInterval() / 2, matrix.rotateY((float) (Math.PI / 2), new Matrix4f()));
+-        Bukkit.getScheduler().runTaskLater(
+-                Pylon.getInstance(),
++        FoliaScheduler.runAtLater(
++                getBlock().getLocation(),
+                 () -> PylonUtils.animate(display, getTickInterval() / 2, matrix.rotateY((float) Math.PI)),
+                 getTickInterval() / 2)
+         ;
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicHammerHead.java b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicHammerHead.java
+index eeda444b..24f690be 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicHammerHead.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicHammerHead.java
+@@ -1,7 +1,7 @@
+ package io.github.pylonmc.pylon.content.machines.hydraulics;
+ 
+ import com.destroystokyo.paper.ParticleBuilder;
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonFluids;
+ import io.github.pylonmc.pylon.content.tools.Hammer;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+@@ -172,7 +172,7 @@ public class HydraulicHammerHead extends RebarBlock implements
+         PylonUtils.animate(getHammerHead(), goDownTimeTicks, getHeadTransformation(-0.5));
+         PylonUtils.animate(getHammerTip(), goDownTimeTicks, getTipTransformation(-1.5));
+ 
+-        Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++        FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+             if (!isChunkLoaded()) {
+                 return;
+             }
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicMixingAttachment.java b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicMixingAttachment.java
+index 05d25132..dd69b90d 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicMixingAttachment.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicMixingAttachment.java
+@@ -1,6 +1,6 @@
+ package io.github.pylonmc.pylon.content.machines.hydraulics;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonFluids;
+ import io.github.pylonmc.pylon.content.machines.simple.MixingPot;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+@@ -119,8 +119,8 @@ public class HydraulicMixingAttachment extends RebarBlock implements
+         startProcess(cooldownTicks);
+ 
+         PylonUtils.animate(getMixingAttachmentShaft(), downAnimationTimeTicks, getShaftTransformation(0.2));
+-        Bukkit.getScheduler().runTaskLater(
+-                Pylon.getInstance(),
++        FoliaScheduler.runAtLater(
++                getBlock().getLocation(),
+                 () -> {
+                     if (!isChunkLoaded()) {
+                         return;
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicPressPiston.java b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicPressPiston.java
+index 2e84b42c..d623b5cd 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicPressPiston.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/HydraulicPressPiston.java
+@@ -1,6 +1,6 @@
+ package io.github.pylonmc.pylon.content.machines.hydraulics;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonFluids;
+ import io.github.pylonmc.pylon.content.machines.simple.Press;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+@@ -104,8 +104,8 @@ public class HydraulicPressPiston extends RebarBlock implements
+                 Press.TIME_PER_ITEM_TICKS - Press.RETURN_TO_START_TIME_TICKS,
+                 getTransformation(-0.3)
+         );
+-        Bukkit.getScheduler().runTaskLater(
+-                Pylon.getInstance(),
++        FoliaScheduler.runAtLater(
++                getBlock().getLocation(),
+                 () -> PylonUtils.animate(getPistonShaft(), Press.RETURN_TO_START_TIME_TICKS, getTransformation(0.0)),
+                 Press.TIME_PER_ITEM_TICKS - Press.RETURN_TO_START_TIME_TICKS
+         );
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/LiseletteHydraulicPurifier.java b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/LiseletteHydraulicPurifier.java
+index b140e331..ec86b220 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/LiseletteHydraulicPurifier.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/LiseletteHydraulicPurifier.java
+@@ -1,7 +1,7 @@
+ package io.github.pylonmc.pylon.content.machines.hydraulics;
+ 
+ import com.destroystokyo.paper.ParticleBuilder;
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonFluids;
+ import io.github.pylonmc.pylon.PylonKeys;
+ import io.github.pylonmc.pylon.content.components.FluidInputHatch;
+@@ -148,7 +148,7 @@ public class LiseletteHydraulicPurifier extends RebarBlock implements
+                     .location(getBlock().getLocation().toCenterLocation().add(collector))
+                     .spawn();
+ 
+-            Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++            FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+                 if (!isChunkLoaded()) {
+                     return;
+                 }
+@@ -175,7 +175,7 @@ public class LiseletteHydraulicPurifier extends RebarBlock implements
+ 
+             for (int i = 0; i < 15; i++) {
+                 int j = i;
+-                Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++                FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+                     if (!isChunkLoaded()) {
+                         return;
+                     }
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/ManualHydraulicPurifier.java b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/ManualHydraulicPurifier.java
+index be48ac9f..a1321850 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/ManualHydraulicPurifier.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/ManualHydraulicPurifier.java
+@@ -1,6 +1,6 @@
+ package io.github.pylonmc.pylon.content.machines.hydraulics;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonFluids;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+ import io.github.pylonmc.rebar.block.RebarBlock;
+@@ -123,7 +123,7 @@ public class ManualHydraulicPurifier extends RebarBlock implements
+                         .buildForItemDisplay()
+         );
+ 
+-        Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++        FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+             PylonUtils.animate(
+                     getHeldEntityOrThrow(ItemDisplay.class, "handle"),
+                     2,
+@@ -133,7 +133,7 @@ public class ManualHydraulicPurifier extends RebarBlock implements
+             );
+         }, cycleDuration - 2);
+ 
+-        Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++        FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+             removeFluid(PylonFluids.DIRTY_HYDRAULIC_FLUID, hydraulicFluidPerCycle);
+             addFluid(PylonFluids.HYDRAULIC_FLUID, hydraulicFluidPerCycle);
+             isProcessing = false;
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/simple/CoreDrill.java b/src/main/java/io/github/pylonmc/pylon/content/machines/simple/CoreDrill.java
+index bdc41bc8..c51d253f 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/simple/CoreDrill.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/simple/CoreDrill.java
+@@ -1,7 +1,7 @@
+ package io.github.pylonmc.pylon.content.machines.simple;
+ 
+ import com.destroystokyo.paper.ParticleBuilder;
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+ import io.github.pylonmc.rebar.block.RebarBlock;
+ import io.github.pylonmc.rebar.block.interfaces.DirectionalRebarBlock;
+@@ -136,7 +136,7 @@ public abstract class CoreDrill extends RebarBlock implements
+     private void doRotationAnimation() {
+         for (int j = 0; j < 4; j++) {
+             double rotation = (j / 4.0) * 2.0 * Math.PI;
+-            Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++            FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+                 if (!isChunkLoaded()) {
+                     return;
+                 }
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/simple/Grindstone.java b/src/main/java/io/github/pylonmc/pylon/content/machines/simple/Grindstone.java
+index 08079e2a..00509539 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/simple/Grindstone.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/simple/Grindstone.java
+@@ -1,7 +1,7 @@
+ package io.github.pylonmc.pylon.content.machines.simple;
+ 
+ import com.destroystokyo.paper.ParticleBuilder;
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonKeys;
+ import io.github.pylonmc.pylon.recipes.GrindstoneRecipe;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+@@ -197,7 +197,7 @@ public class Grindstone extends RebarBlock implements
+                 boolean isLast = i == nextRecipe.cycles() - 1 && j == 3;
+                 double translation = isLast ? 0.8 : 0.5;
+                 double rotation = (j / 4.0) * 2.0 * Math.PI;
+-                Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++                FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+                     if (!isChunkLoaded()) {
+                         return;
+                     }
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/simple/ManualCoreDrillLever.java b/src/main/java/io/github/pylonmc/pylon/content/machines/simple/ManualCoreDrillLever.java
+index 9e350681..b60057f2 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/simple/ManualCoreDrillLever.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/simple/ManualCoreDrillLever.java
+@@ -1,24 +1,23 @@
+ package io.github.pylonmc.pylon.content.machines.simple;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.rebar.block.BlockStorage;
+ import io.github.pylonmc.rebar.block.RebarBlock;
+ import io.github.pylonmc.rebar.block.interfaces.InteractRebarBlockHandler;
+ import io.github.pylonmc.rebar.block.context.BlockCreateContext;
+ import io.github.pylonmc.rebar.event.api.annotation.MultiHandler;
+-import org.bukkit.Bukkit;
+ import org.bukkit.block.Block;
+ import org.bukkit.block.data.type.Switch;
+ import org.bukkit.event.Event;
+ import org.bukkit.event.EventPriority;
+ import org.bukkit.event.player.PlayerInteractEvent;
+ import org.bukkit.persistence.PersistentDataContainer;
+-import org.bukkit.scheduler.BukkitTask;
++import com.tcoded.folialib.wrapper.task.WrappedTask;
+ import org.jetbrains.annotations.NotNull;
+ 
+ public class ManualCoreDrillLever extends RebarBlock implements InteractRebarBlockHandler {
+ 
+-    private BukkitTask leverResetTask;
++    private WrappedTask leverResetTask;
+ 
+     @SuppressWarnings("unused")
+     public ManualCoreDrillLever(@NotNull Block block, @NotNull BlockCreateContext context) {
+@@ -66,7 +65,7 @@ public class ManualCoreDrillLever extends RebarBlock implements InteractRebarBlo
+             leverResetTask.cancel();
+         }
+ 
+-        leverResetTask = Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++        leverResetTask = FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+             editBlockDataAs(Switch.class, data -> data.setPowered(false));
+         }, (long) drill.getRotationDuration() * drill.getRotationsPerCycle());
+     }
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/simple/PotionAltar.java b/src/main/java/io/github/pylonmc/pylon/content/machines/simple/PotionAltar.java
+index c55fb911..6985b371 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/simple/PotionAltar.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/simple/PotionAltar.java
+@@ -1,7 +1,7 @@
+ package io.github.pylonmc.pylon.content.machines.simple;
+ 
+ import com.destroystokyo.paper.ParticleBuilder;
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonKeys;
+ import io.github.pylonmc.pylon.content.building.Pedestal;
+ import io.github.pylonmc.pylon.content.tools.base.PotionCatalyst;
+@@ -117,7 +117,7 @@ public class PotionAltar extends RebarBlock
+         // recover the recipe
+         int lastRecipeTicks = pdc.getOrDefault(RECIPE_TICKS_REMAINING_KEY, PersistentDataType.INTEGER, -1);
+         if (lastRecipeTicks > 0) {
+-            Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), () -> {
++            FoliaScheduler.runAtLater(getBlock().getLocation(), () -> {
+                 altarProgress = tryStartProgress(null);
+                 if (altarProgress != null) {
+                     altarProgress.ticksRemaining = lastRecipeTicks;
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/simple/Press.java b/src/main/java/io/github/pylonmc/pylon/content/machines/simple/Press.java
+index 87c01ee2..f4ba650f 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/simple/Press.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/simple/Press.java
+@@ -1,6 +1,6 @@
+ package io.github.pylonmc.pylon.content.machines.simple;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonFluids;
+ import io.github.pylonmc.pylon.PylonKeys;
+ import io.github.pylonmc.pylon.recipes.PressRecipe;
+@@ -197,15 +197,15 @@ public class Press extends RebarBlock implements
+ 
+         startRecipe(recipe, TIME_PER_ITEM_TICKS);
+         PylonUtils.animate(getCover(), TIME_PER_ITEM_TICKS - RETURN_TO_START_TIME_TICKS, getCoverTransform(0.0));
+-        Bukkit.getScheduler().runTaskLater(
+-                Pylon.getInstance(),
++        FoliaScheduler.runAtLater(
++                getBlock().getLocation(),
+                 () -> {
+                     if (!isChunkLoaded()) {
+                         return;
+                     }
+ 
+                     PylonUtils.animate(getCover(), RETURN_TO_START_TIME_TICKS, getCoverTransform(0.4));
+-                    Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), this::finishRecipe, RETURN_TO_START_TIME_TICKS);
++                    FoliaScheduler.runAtLater(getBlock().getLocation(), this::finishRecipe, RETURN_TO_START_TIME_TICKS);
+                 },
+                 TIME_PER_ITEM_TICKS - RETURN_TO_START_TIME_TICKS
+         );
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/smelting/Bloomery.java b/src/main/java/io/github/pylonmc/pylon/content/machines/smelting/Bloomery.java
+index c88d2641..f8756359 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/smelting/Bloomery.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/smelting/Bloomery.java
+@@ -1,7 +1,7 @@
+ package io.github.pylonmc.pylon.content.machines.smelting;
+ 
+ import com.destroystokyo.paper.ParticleBuilder;
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonItems;
+ import io.github.pylonmc.pylon.PylonKeys;
+ import io.github.pylonmc.pylon.content.resources.IronBloom;
+@@ -162,8 +162,8 @@ public final class Bloomery extends RebarBlock implements
+                     .spawn();
+         };
+         for (int i = 0; i < 8; i++) {
+-            Bukkit.getScheduler().runTaskLater(
+-                    Pylon.getInstance(),
++            FoliaScheduler.runAtLater(
++                    getBlock().getLocation(),
+                     particleSpawner,
+                     ThreadLocalRandom.current().nextInt(tickInterval)
+             );
+-- 
+2.47.3
+
