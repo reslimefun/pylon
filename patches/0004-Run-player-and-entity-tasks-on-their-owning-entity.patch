@@ -1,0 +1,374 @@
+From 28ce43abca176da58d52beb14a8318fffc9f4630 Mon Sep 17 00:00:00 2001
+From: mytai20100 <142713298+Mytai20100@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 14:03:43 +0700
+Subject: [PATCH 4/6] Run player and entity tasks on their owning entity
+
+---
+ .../pylon/content/building/Immobilizer.java   | 30 +++++----
+ .../pylon/content/combat/IceArrow.java        | 12 ++--
+ .../pylon/content/tools/TapeMeasure.java      | 67 +++++++++++++------
+ .../pylon/content/tools/base/Rune.java        |  5 +-
+ .../github/pylonmc/pylon/util/PylonUtils.java |  4 +-
+ 5 files changed, 74 insertions(+), 44 deletions(-)
+
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/building/Immobilizer.java b/src/main/java/io/github/pylonmc/pylon/content/building/Immobilizer.java
+index 5ee775ff..1f7cc889 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/building/Immobilizer.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/building/Immobilizer.java
+@@ -1,6 +1,7 @@
+ package io.github.pylonmc.pylon.content.building;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import com.tcoded.folialib.wrapper.task.WrappedTask;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.rebar.block.BlockStorage;
+ import io.github.pylonmc.rebar.block.RebarBlock;
+ import io.github.pylonmc.rebar.block.interfaces.BlockBreakRebarBlockHandler;
+@@ -25,19 +26,17 @@ import org.bukkit.event.block.BlockPistonExtendEvent;
+ import org.bukkit.event.player.PlayerMoveEvent;
+ import org.bukkit.inventory.ItemStack;
+ import org.bukkit.persistence.PersistentDataContainer;
+-import org.bukkit.scheduler.BukkitRunnable;
+ import org.jetbrains.annotations.NotNull;
+ 
+-import java.util.HashMap;
+-import java.util.HashSet;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Set;
+ import java.util.UUID;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ public class Immobilizer extends RebarBlock implements PistonRebarBlockHandler, BlockBreakRebarBlockHandler {
+-    private static final Map<BlockPosition, Set<UUID>> FROZEN_PLAYERS = new HashMap<>();
+-    private static final Map<UUID, Long> FREEZE_TIMES = new HashMap<>();
++    private static final Map<BlockPosition, Set<UUID>> FROZEN_PLAYERS = new ConcurrentHashMap<>();
++    private static final Map<UUID, Long> FREEZE_TIMES = new ConcurrentHashMap<>();
+ 
+     private final double radius = getSettingOrThrow("radius", ConfigAdapter.DOUBLE);
+     private final int duration = getSettingOrThrow("duration", ConfigAdapter.INTEGER);
+@@ -90,12 +89,12 @@ public class Immobilizer extends RebarBlock implements PistonRebarBlockHandler,
+             }
+ 
+             FREEZE_TIMES.put(playerId, now);
+-            FROZEN_PLAYERS.computeIfAbsent(position, _ -> new HashSet<>()).add(playerId);
++            FROZEN_PLAYERS.computeIfAbsent(position, _ -> ConcurrentHashMap.newKeySet()).add(playerId);
+             new ImmobilizeEffect(playerId, position, particleRadius, particleCount, duration / particlePeriod)
+-                    .runTaskTimer(Pylon.getInstance(),0, particlePeriod);
++                    .start(player, particlePeriod);
+         }
+ 
+-        Bukkit.getScheduler().runTaskLater(Pylon.getInstance(), Immobilizer::checkFrozenPlayers, duration + 1);
++        FoliaScheduler.runGlobalLater(Immobilizer::checkFrozenPlayers, duration + 1);
+     }
+ 
+     @Override
+@@ -118,7 +117,7 @@ public class Immobilizer extends RebarBlock implements PistonRebarBlockHandler,
+         }
+     }
+ 
+-    private static class ImmobilizeEffect extends BukkitRunnable {
++    private static class ImmobilizeEffect implements Runnable {
+         private final UUID playerId;
+         private final BlockPosition block;
+         private final double particleRadius;
+@@ -126,6 +125,7 @@ public class Immobilizer extends RebarBlock implements PistonRebarBlockHandler,
+ 
+         private final int duration;
+         private int tick = 0;
++        private WrappedTask task;
+ 
+         public ImmobilizeEffect(UUID playerId, BlockPosition block, double particleRadius, int particleCount, int duration) {
+             this.playerId = playerId;
+@@ -135,24 +135,28 @@ public class Immobilizer extends RebarBlock implements PistonRebarBlockHandler,
+             this.duration = duration;
+         }
+ 
++        public void start(Player player, int period) {
++            task = FoliaScheduler.runAtTimer(player, this, 1, period);
++        }
++
+         @Override
+         public void run() {
+             // completed
+             if (++tick >= duration) {
+-                cancel();
++                task.cancel();
+                 return;
+             }
+ 
+             Player player = Bukkit.getPlayer(playerId);
+             if (player == null) {
+-                cancel();
++                task.cancel();
+                 return;
+             }
+ 
+             // block is gone
+             Set<UUID> playerIds = FROZEN_PLAYERS.get(block);
+             if (playerIds == null || !playerIds.contains(playerId)) {
+-                cancel();
++                task.cancel();
+                 return;
+             }
+ 
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/combat/IceArrow.java b/src/main/java/io/github/pylonmc/pylon/content/combat/IceArrow.java
+index ce2df6cd..ca8a323e 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/combat/IceArrow.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/combat/IceArrow.java
+@@ -1,6 +1,6 @@
+ package io.github.pylonmc.pylon.content.combat;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.rebar.config.adapter.ConfigAdapter;
+ import io.github.pylonmc.rebar.event.api.annotation.MultiHandler;
+ import io.github.pylonmc.rebar.i18n.RebarArgument;
+@@ -11,7 +11,7 @@ import org.bukkit.entity.LivingEntity;
+ import org.bukkit.event.EventPriority;
+ import org.bukkit.event.entity.EntityDamageByEntityEvent;
+ import org.bukkit.inventory.ItemStack;
+-import org.bukkit.scheduler.BukkitRunnable;
++import com.tcoded.folialib.wrapper.task.WrappedTask;
+ import org.jetbrains.annotations.NotNull;
+ 
+ import java.util.List;
+@@ -29,7 +29,8 @@ public class IceArrow extends RebarItem implements ArrowRebarItemHandler {
+     public void onProjectileDamageEntity(@NotNull EntityDamageByEntityEvent event, @NotNull EventPriority priority) {
+         if (event.getEntity() instanceof LivingEntity entity) {
+             // Has to be run every tick or effect will flicker in and out from game resetting it since the player isn't in a powdered snow block
+-            new DamageOverTimeRunnable(entity, freezeDuration, Bukkit.getCurrentTick(), (float) freezeSpeed).runTaskTimer(Pylon.getInstance(), 0, 1);
++            DamageOverTimeRunnable task = new DamageOverTimeRunnable(entity, freezeDuration, Bukkit.getCurrentTick(), (float) freezeSpeed);
++            task.task = FoliaScheduler.runAtTimer(entity, task, 1, 1);
+         }
+     }
+ 
+@@ -38,7 +39,8 @@ public class IceArrow extends RebarItem implements ArrowRebarItemHandler {
+         return List.of(RebarArgument.of("freeze-duration", freezeDuration));
+     }
+ 
+-    private static class DamageOverTimeRunnable extends BukkitRunnable {
++    private static class DamageOverTimeRunnable implements Runnable {
++        private WrappedTask task;
+         private final LivingEntity applyTo;
+         private final int freezeDuration;
+         private final int startTick;
+@@ -55,7 +57,7 @@ public class IceArrow extends RebarItem implements ArrowRebarItemHandler {
+         public void run() {
+             if (Bukkit.getCurrentTick() - startTick > freezeDuration) {
+                 applyTo.setFreezeTicks(0);
+-                this.cancel();
++                if (task != null) task.cancel();
+             }
+             // This is the only thing I could find that works to apply this effect, it's not the greatest but too bad.
+             applyTo.setFreezeTicks(Math.round((Bukkit.getCurrentTick() - startTick) * freezeSpeed) + applyTo.getMaxFreezeTicks());
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/tools/TapeMeasure.java b/src/main/java/io/github/pylonmc/pylon/content/tools/TapeMeasure.java
+index f031c3d8..306d01b8 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/tools/TapeMeasure.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/tools/TapeMeasure.java
+@@ -1,6 +1,7 @@
+ package io.github.pylonmc.pylon.content.tools;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import com.tcoded.folialib.wrapper.task.WrappedTask;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.util.PylonUtils;
+ import io.github.pylonmc.rebar.config.adapter.ConfigAdapter;
+ import io.github.pylonmc.rebar.entity.display.ItemDisplayBuilder;
+@@ -28,7 +29,6 @@ import org.bukkit.event.player.PlayerInteractEvent;
+ import org.bukkit.event.player.PlayerItemHeldEvent;
+ import org.bukkit.inventory.EquipmentSlot;
+ import org.bukkit.inventory.ItemStack;
+-import org.bukkit.scheduler.BukkitRunnable;
+ import org.bukkit.util.RayTraceResult;
+ import org.bukkit.util.Vector;
+ import org.jetbrains.annotations.NotNull;
+@@ -36,9 +36,9 @@ import org.jetbrains.annotations.Nullable;
+ import org.joml.Vector3d;
+ import org.jspecify.annotations.NonNull;
+ 
+-import java.util.HashMap;
+ import java.util.Map;
+ import java.util.UUID;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ 
+ public class TapeMeasure extends RebarItem {
+@@ -52,7 +52,8 @@ public class TapeMeasure extends RebarItem {
+         super(stack);
+     }
+ 
+-    private static class TapeMeasureTask extends BukkitRunnable {
++    private static class TapeMeasureTask implements Runnable {
++        private WrappedTask task;
+         public final Location startLocation;
+         private Location previousEndLocation;
+         public final UUID playerId;
+@@ -81,6 +82,12 @@ public class TapeMeasure extends RebarItem {
+             this.finishedMaterial = finishedMaterial;
+         }
+ 
++        public void cancel() {
++            if (task != null) {
++                task.cancel();
++            }
++        }
++
+         @Override
+         public void run() {
+             ItemDisplay line = (ItemDisplay) Bukkit.getEntity(lineId);
+@@ -107,6 +114,18 @@ public class TapeMeasure extends RebarItem {
+             }
+ 
+             if (previousEndLocation == null || previousEndLocation.distance(endLocation) > 0.01) {
++                updateLine(line, endLocation);
++                updateText(text, endLocation, player.getEyeLocation());
++                previousEndLocation = endLocation;
++            }
++        }
++
++        private void updateLine(ItemDisplay line, Location endLocation) {
++            FoliaScheduler.runAt(line, () -> {
++                if (!line.isValid()) {
++                    return;
++                }
++
+                 int animationTime = tickInterval;
+                 if (line.getLocation().distance(endLocation) > 16) {
+                     // Teleport line closer to ensure it doesn't get so far away that it stops being rendered
+@@ -115,16 +134,6 @@ public class TapeMeasure extends RebarItem {
+                     animationTime = 0;
+                 }
+ 
+-                text.setTeleportDuration(tickInterval);
+-                Vector3d eyeAdjustment = PylonUtils.getDirection(endLocation, player.getEyeLocation())
+-                        .normalize()
+-                        .mul(0.3);
+-                text.teleport(endLocation.clone().add(Vector.fromJOML(eyeAdjustment)));
+-                text.text(UnitFormat.BLOCKS.format(startLocation.clone().distance(endLocation))
+-                        .decimalPlaces(2)
+-                        .asComponent()
+-                );
+-
+                 PylonUtils.animate(line, animationTime, new LineBuilder()
+                         .from(startLocation.clone().subtract(line.getLocation()).toVector().toVector3d())
+                         .to(endLocation.clone().subtract(line.getLocation()).toVector().toVector3d())
+@@ -133,9 +142,25 @@ public class TapeMeasure extends RebarItem {
+                         .build()
+                         .buildForItemDisplay()
+                 );
++            });
++        }
+ 
+-                previousEndLocation = endLocation;
+-            }
++        private void updateText(TextDisplay text, Location endLocation, Location eyeLocation) {
++            FoliaScheduler.runAt(text, () -> {
++                if (!text.isValid()) {
++                    return;
++                }
++
++                text.setTeleportDuration(tickInterval);
++                Vector3d eyeAdjustment = PylonUtils.getDirection(endLocation, eyeLocation)
++                        .normalize()
++                        .mul(0.3);
++                text.teleport(endLocation.clone().add(Vector.fromJOML(eyeAdjustment)));
++                text.text(UnitFormat.BLOCKS.format(startLocation.clone().distance(endLocation))
++                        .decimalPlaces(2)
++                        .asComponent()
++                );
++            });
+         }
+ 
+         private static @Nullable Location getPlayerTarget(@NonNull Player player) {
+@@ -157,7 +182,7 @@ public class TapeMeasure extends RebarItem {
+ 
+     private static final class TapeMeasureService {
+ 
+-        private static final Map<UUID, TapeMeasureTask> tasks = new HashMap<>();
++        private static final Map<UUID, TapeMeasureTask> tasks = new ConcurrentHashMap<>();
+ 
+         public static boolean isMeasuring(@NotNull Player player) {
+             return tasks.containsKey(player.getUniqueId());
+@@ -193,7 +218,7 @@ public class TapeMeasure extends RebarItem {
+                     tapeMeasure.thickness,
+                     tapeMeasure.finishedMaterial
+             );
+-            task.runTaskTimer(Pylon.getInstance(), 0, tapeMeasure.tickInterval);
++            task.task = FoliaScheduler.runAtTimer(player, task, 1, tapeMeasure.tickInterval);
+             tasks.put(player.getUniqueId(), task);
+         }
+ 
+@@ -203,7 +228,7 @@ public class TapeMeasure extends RebarItem {
+ 
+             if (task.lineId != null) {
+                 if (Bukkit.getEntity(task.lineId) instanceof ItemDisplay line) {
+-                    line.setItemStack(new ItemStack(task.finishedMaterial));
++                    FoliaScheduler.runAt(line, () -> line.setItemStack(new ItemStack(task.finishedMaterial)));
+                 }
+             }
+         }
+@@ -219,14 +244,14 @@ public class TapeMeasure extends RebarItem {
+             if (task.lineId != null) {
+                 Entity line = Bukkit.getEntity(task.lineId);
+                 if (line != null) {
+-                    line.remove();
++                    FoliaScheduler.runAt(line, line::remove);
+                 }
+             }
+ 
+             if (task.textId != null) {
+                 Entity text = Bukkit.getEntity(task.textId);
+                 if (text != null) {
+-                    text.remove();
++                    FoliaScheduler.runAt(text, text::remove);
+                 }
+             }
+         }
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/tools/base/Rune.java b/src/main/java/io/github/pylonmc/pylon/content/tools/base/Rune.java
+index c5801350..93aec9e8 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/tools/base/Rune.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/tools/base/Rune.java
+@@ -1,12 +1,11 @@
+ package io.github.pylonmc.pylon.content.tools.base;
+ 
+-import io.github.pylonmc.pylon.Pylon;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.pylon.PylonConfig;
+ import io.github.pylonmc.rebar.event.api.annotation.MultiHandler;
+ import io.github.pylonmc.rebar.item.RebarItem;
+ import io.github.pylonmc.rebar.item.interfaces.DropRebarItemHandler;
+ import io.github.pylonmc.rebar.item.research.Research;
+-import org.bukkit.Bukkit;
+ import org.bukkit.entity.Item;
+ import org.bukkit.entity.Player;
+ import org.bukkit.event.EventPriority;
+@@ -56,7 +55,7 @@ public abstract class Rune extends RebarItem implements DropRebarItemHandler {
+             return;
+         }
+ 
+-        Bukkit.getScheduler().runTaskTimer(Pylon.getInstance(), task -> {
++        FoliaScheduler.scheduler().runAtEntityTimer(runeItem, task -> {
+             if (!player.isValid() || !runeItem.isValid()) {
+                 task.cancel();
+                 return;
+diff --git a/src/main/java/io/github/pylonmc/pylon/util/PylonUtils.java b/src/main/java/io/github/pylonmc/pylon/util/PylonUtils.java
+index 24b4fb5f..dcf9b1ee 100644
+--- a/src/main/java/io/github/pylonmc/pylon/util/PylonUtils.java
++++ b/src/main/java/io/github/pylonmc/pylon/util/PylonUtils.java
+@@ -295,10 +295,10 @@ public class PylonUtils {
+                 // This is a hack. When I change the item from within a PlayerInteractEvent, a new event
+                 // is fired for the new item stack. No idea why. Nor did the guy from the paper team.
+                 ItemStack finalNewItemStack = newItemStack;
+-                Bukkit.getScheduler().runTask(Pylon.getInstance(), () -> {
++                FoliaScheduler.runAtLater(event.getPlayer(), () -> {
+                     item.subtract();
+                     event.getPlayer().give(finalNewItemStack);
+-                });
++                }, 1L);
+             }
+             return true;
+         }
+-- 
+2.47.3
+
