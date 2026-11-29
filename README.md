@@ -6,6 +6,13 @@ Pylon comes with a number of really useful features, such as:
 - Extensive configuration options, including per-machine configuration.
 - An intuitive and user-friendly guide to help players figure out the plugin.
 
+> ## ⚠️ Disclaimer — unofficial, AI-assisted fork
+> This repository is **NOT** the official Pylon. It is a fun fork maintained with
+> **AI-assisted patches** (Folia port and related changes) and is not affiliated
+> with or endorsed by the Pylon team. It may be unstable. **Try it on a test
+> server for fun; if you run a server with a real player base, use the official
+> [Pylon](https://github.com/pylonmc/pylon) instead.**
+
 Pylon was built in parallel with our Rebar plugin which acts as a framework for adding custom items & blocks, and provides complex mechanics such as logistics and fluid pipes.
 
 ## Find out more
