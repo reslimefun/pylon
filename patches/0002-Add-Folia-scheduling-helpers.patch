@@ -1,6 +1,6 @@
-From d64930e602efe3e80a5e622df5e65efeb10cfa0e Mon Sep 17 00:00:00 2001
+From 9b015b74488cc7486e562efeceac760beee46172 Mon Sep 17 00:00:00 2001
 From: mytai20100 <142713298+Mytai20100@users.noreply.github.com>
-Date: Sat, 14 Nov 2026 14:03:43 +0700
+Date: Fri, 25 Dec 2026 08:24:29 +0700
 Subject: [PATCH 2/6] Add Folia scheduling helpers
 
 ---

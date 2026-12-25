@@ -1,0 +1,155 @@
+From 380c97dfc028663096c82991ab854b1de0f75946 Mon Sep 17 00:00:00 2001
+From: mytai20100 <142713298+Mytai20100@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 08:46:42 +0700
+Subject: [PATCH 6/6] Make new upstream caches and pedestal state Folia-safe
+
+---
+ .../pylon/content/building/Pedestal.java      | 28 +++++++++++++++----
+ .../content/machines/boiler/LargeBoiler.java  |  4 +--
+ .../machines/boiler/LargeFluidBoiler.java     |  4 +--
+ .../hydraulics/SolarHydraulicPurifier.java    |  4 +--
+ 4 files changed, 28 insertions(+), 12 deletions(-)
+
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/building/Pedestal.java b/src/main/java/io/github/pylonmc/pylon/content/building/Pedestal.java
+index e84c893c..e359a35e 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/building/Pedestal.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/building/Pedestal.java
+@@ -12,11 +12,13 @@ import io.github.pylonmc.rebar.datatypes.RebarSerializers;
+ import io.github.pylonmc.rebar.entity.display.ItemDisplayBuilder;
+ import io.github.pylonmc.rebar.entity.display.transform.TransformBuilder;
+ import io.github.pylonmc.rebar.event.api.annotation.MultiHandler;
++import io.github.pylonmc.pylon.util.FoliaScheduler;
+ import io.github.pylonmc.rebar.logistics.LogisticGroupType;
+ import io.github.pylonmc.rebar.logistics.slot.ItemDisplayLogisticSlot;
+ import lombok.Getter;
+ import org.bukkit.Location;
+ import org.bukkit.NamespacedKey;
++import org.bukkit.World;
+ import org.bukkit.block.Block;
+ import org.bukkit.entity.ItemDisplay;
+ import org.bukkit.entity.Player;
+@@ -46,9 +48,9 @@ public class Pedestal extends RebarBlock implements
+     private static final NamespacedKey LOCKED_BY_KEY = pylonKey("locked_by");
+     private double rotation;
+     @Getter
+-    private boolean locked;
++    private volatile boolean locked;
+     @Nullable @Getter
+-    private Location lockedBy;
++    private volatile Location lockedBy;
+ 
+     @SuppressWarnings("unused")
+     public Pedestal(@NotNull Block block, @NotNull BlockCreateContext context) {
+@@ -151,8 +153,8 @@ public class Pedestal extends RebarBlock implements
+      * The altar is remembered so that breaking the pedestal can interrupt its recipe.
+      */
+     public void lock(@NotNull Block altar) {
+-        locked = true;
+         lockedBy = altar.getLocation();
++        locked = true;
+     }
+ 
+     public void unlock() {
+@@ -167,18 +169,32 @@ public class Pedestal extends RebarBlock implements
+         if (!locked) {
+             return false;
+         }
++        Location lockedBy = this.lockedBy;
+         return lockedBy == null || !lockedBy.equals(altar.getLocation());
+     }
+ 
+     private void cancelUsingAltar() {
+-        if (lockedBy == null) {
++        Location altarLocation = lockedBy;
++        if (altarLocation == null) {
++            return;
++        }
++        lockedBy = null;
++        if (FoliaScheduler.isOwnedByCurrentRegion(altarLocation)) {
++            cancelAltarRecipe(altarLocation);
++        } else {
++            FoliaScheduler.runAt(altarLocation, () -> cancelAltarRecipe(altarLocation));
++        }
++    }
++
++    private static void cancelAltarRecipe(@NotNull Location altarLocation) {
++        World world = altarLocation.getWorld();
++        if (world == null || !world.isChunkLoaded(altarLocation.getBlockX() >> 4, altarLocation.getBlockZ() >> 4)) {
+             return;
+         }
+-        RebarBlock block = BlockStorage.get(lockedBy.getBlock());
++        RebarBlock block = BlockStorage.get(altarLocation);
+         if (block instanceof Altar altar) {
+             altar.cancelRecipe();
+         }
+-        lockedBy = null;
+     }
+ 
+     @Override
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/boiler/LargeBoiler.java b/src/main/java/io/github/pylonmc/pylon/content/machines/boiler/LargeBoiler.java
+index b57c93aa..3ede9865 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/boiler/LargeBoiler.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/boiler/LargeBoiler.java
+@@ -21,13 +21,13 @@ import org.bukkit.entity.TextDisplay;
+ import org.bukkit.persistence.PersistentDataContainer;
+ import org.jetbrains.annotations.NotNull;
+ 
+-import java.util.HashMap;
+ import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ 
+ public class LargeBoiler extends AbstractSolidFuelBoiler {
+ 
+-    private static final Map<BlockFace, MultiblockStructure> STRUCTURE_CACHE = new HashMap<>();
++    private static final Map<BlockFace, MultiblockStructure> STRUCTURE_CACHE = new ConcurrentHashMap<>();
+ 
+     public ItemStackBuilder panelStack = ItemStackBuilder.of(Material.ORANGE_TERRACOTTA)
+             .addCustomModelDataString(getKey() + ":panel");
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/boiler/LargeFluidBoiler.java b/src/main/java/io/github/pylonmc/pylon/content/machines/boiler/LargeFluidBoiler.java
+index 03857b25..78ea7bb0 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/boiler/LargeFluidBoiler.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/boiler/LargeFluidBoiler.java
+@@ -21,13 +21,13 @@ import org.bukkit.entity.TextDisplay;
+ import org.bukkit.persistence.PersistentDataContainer;
+ import org.jetbrains.annotations.NotNull;
+ 
+-import java.util.HashMap;
+ import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ 
+ public class LargeFluidBoiler extends AbstractFluidFuelBoiler {
+ 
+-    private static final Map<BlockFace, MultiblockStructure> STRUCTURE_CACHE = new HashMap<>();
++    private static final Map<BlockFace, MultiblockStructure> STRUCTURE_CACHE = new ConcurrentHashMap<>();
+ 
+     public ItemStackBuilder panelStack = ItemStackBuilder.of(Material.YELLOW_TERRACOTTA)
+             .addCustomModelDataString(getKey() + ":panel");
+diff --git a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/SolarHydraulicPurifier.java b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/SolarHydraulicPurifier.java
+index 0217b81e..10007321 100644
+--- a/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/SolarHydraulicPurifier.java
++++ b/src/main/java/io/github/pylonmc/pylon/content/machines/hydraulics/SolarHydraulicPurifier.java
+@@ -24,9 +24,9 @@ import org.bukkit.persistence.PersistentDataContainer;
+ import org.jetbrains.annotations.NotNull;
+ import org.jetbrains.annotations.Nullable;
+ 
+-import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
++import java.util.concurrent.ConcurrentHashMap;
+ 
+ 
+ public class SolarHydraulicPurifier extends RebarBlock implements
+@@ -81,7 +81,7 @@ public class SolarHydraulicPurifier extends RebarBlock implements
+         super(block, pdc);
+     }
+ 
+-    private static final Map<Integer, MultiblockStructure> STRUCTURE_CACHE = new HashMap<>();
++    private static final Map<Integer, MultiblockStructure> STRUCTURE_CACHE = new ConcurrentHashMap<>();
+ 
+     @Override
+     public @NotNull MultiblockStructure getStructure() {
+-- 
+2.47.3
+

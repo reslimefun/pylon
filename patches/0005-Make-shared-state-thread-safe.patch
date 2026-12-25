@@ -1,6 +1,6 @@
-From 5f3801611a8b7afcc1e2f6751d7fc715248a1f56 Mon Sep 17 00:00:00 2001
+From 686d29ae12c607620582756cb2c85e015ce5ed8f Mon Sep 17 00:00:00 2001
 From: mytai20100 <142713298+Mytai20100@users.noreply.github.com>
-Date: Sat, 14 Nov 2026 14:03:43 +0700
+Date: Fri, 25 Dec 2026 08:34:11 +0700
 Subject: [PATCH 5/6] Make shared state thread-safe
 
 ---
@@ -34,7 +34,7 @@ index fb9f07e4..45a40b73 100644
      public static @Nullable Double getOilYield(@NonNull Block block) {
          if (!PylonConfig.WORLDS_WITH_OIL.contains(block.getWorld().getName())) {
 diff --git a/src/main/java/io/github/pylonmc/pylon/content/science/Loupe.java b/src/main/java/io/github/pylonmc/pylon/content/science/Loupe.java
-index ceec7d57..246b918d 100644
+index 24cb2e3a..8251d6de 100644
 --- a/src/main/java/io/github/pylonmc/pylon/content/science/Loupe.java
 +++ b/src/main/java/io/github/pylonmc/pylon/content/science/Loupe.java
 @@ -32,6 +32,7 @@ import org.bukkit.util.RayTraceResult;
@@ -74,7 +74,7 @@ index aeedfb65..ebb5f64f 100644
          super(stack);
      }
 diff --git a/src/main/java/io/github/pylonmc/pylon/content/tools/Hammer.java b/src/main/java/io/github/pylonmc/pylon/content/tools/Hammer.java
-index 7a28476b..625c891d 100644
+index f0febb11..0c357d44 100644
 --- a/src/main/java/io/github/pylonmc/pylon/content/tools/Hammer.java
 +++ b/src/main/java/io/github/pylonmc/pylon/content/tools/Hammer.java
 @@ -43,21 +43,21 @@ import org.jetbrains.annotations.NotNull;
@@ -121,7 +121,7 @@ index a58f6f16..7f28df1a 100644
      protected VeinminingTool(@NotNull ItemStack stack) {
          super(stack);
 diff --git a/src/main/java/io/github/pylonmc/pylon/recipes/CrucibleRecipe.java b/src/main/java/io/github/pylonmc/pylon/recipes/CrucibleRecipe.java
-index 2e575c50..92c142cc 100644
+index 80261326..f97f3c7e 100644
 --- a/src/main/java/io/github/pylonmc/pylon/recipes/CrucibleRecipe.java
 +++ b/src/main/java/io/github/pylonmc/pylon/recipes/CrucibleRecipe.java
 @@ -56,7 +56,7 @@ public record CrucibleRecipe(
@@ -132,7 +132,7 @@ index 2e575c50..92c142cc 100644
 +    public static synchronized Set<NamespacedKey> getHeatedBlocks() {
          if (HEATED_BLOCKS == null) {
              HEATED_BLOCKS = new HashSet<>();
-             for (Material material : Crucible.VANILLA_BLOCK_HEAT_MAP.keySet())  {
+             for (BlockData blockData : Crucible.VANILLA_BLOCK_HEAT_MAP.keySet()) {
 @@ -74,7 +74,7 @@ public record CrucibleRecipe(
      }
  
